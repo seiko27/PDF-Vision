@@ -21,6 +21,7 @@ button.on{background:var(--ac);color:var(--on);border-color:var(--ac)}
 button.pri{background:var(--ac);color:var(--on);border-color:var(--ac);font-weight:600}
 select{font:inherit;color:var(--fg);background:var(--bar);border:1px solid var(--bd);border-radius:7px;padding:5px;max-width:150px}
 input[type=number]{width:54px;padding:5px;background:var(--bar);border:1px solid var(--bd);border-radius:7px}
+input[type=text],input[type=date]{padding:7px;background:var(--bar);border:1px solid var(--bd);border-radius:7px}
 input[type=color]{width:34px;height:30px;padding:1px;border:1px solid var(--bd);border-radius:7px;background:var(--bar)}
 #msg{margin-left:auto;color:var(--mut);font-size:12px}
 #doc{flex:1;overflow:auto}
@@ -35,6 +36,7 @@ input[type=color]{width:34px;height:30px;padding:1px;border:1px solid var(--bd);
 body[data-tool=text] .ghost,body[data-tool=cap] .ghost{pointer-events:none}
 body[data-tool=text] .ov{cursor:text}
 body[data-tool=cap] .ov{cursor:crosshair}
+body[data-tool=sign] .ov{pointer-events:auto;cursor:crosshair}
 .obj{white-space:pre;font-family:Helvetica,Arial,sans-serif;cursor:move;min-width:12px;min-height:1em;user-select:none;-webkit-user-select:none;color:#000}
 .obj.text:hover{outline:1px dashed var(--ac);outline-offset:3px}
 .obj.sel{outline:1.5px solid var(--ac);outline-offset:3px}
@@ -53,6 +55,12 @@ body[data-tool=text] .ov,body[data-tool=cap] .ov{pointer-events:auto}
 body:not([data-tool=sel]) .tl{pointer-events:none}
 #fl{position:fixed;z-index:20;display:flex;gap:4px;padding:4px;background:var(--bar);border:1px solid var(--bd);border-radius:8px;box-shadow:0 2px 10px #0004}
 #fl[hidden]{display:none}
+dialog{width:min(440px,calc(100% - 40px));padding:20px;border:1px solid var(--bd);border-radius:12px;background:var(--bar);color:var(--fg);box-shadow:0 8px 32px #0005}
+dialog::backdrop{background:#0007}
+#signform{display:grid;gap:12px}
+#signform label{display:grid;gap:5px}
+#signform canvas{width:100%;height:110px;border:1px solid var(--bd);border-radius:6px;background:#fff;touch-action:none}
+#signform .actions{display:flex;justify-content:flex-end;gap:8px}
 body[data-tool=elt] .ov{pointer-events:auto;cursor:pointer}
 .hl{position:absolute;pointer-events:none;border:1.5px solid var(--ac);background:#2563eb22}
 </style></head>
@@ -65,6 +73,7 @@ body[data-tool=elt] .ov{pointer-events:auto;cursor:pointer}
   <button data-t="text" title="Cliquer sur la page pour ajouter du texte">Ajouter du texte</button>
   <button data-t="cap" title="Encadrer une image ou un groupe pour pouvoir le déplacer">Capturer une zone</button>
   <button id="img">Insérer une image</button>
+  <button id="sign" title="Créer une signature et la placer sur la page">Signer</button>
   <span class="sep"></span>
   <select id="font" title="Police"></select>
   <input id="size" type="number" min="4" max="200" value="14" title="Taille du texte">
@@ -79,6 +88,16 @@ body[data-tool=elt] .ov{pointer-events:auto;cursor:pointer}
 </div>
 <div id="doc"><div id="in"><div id="empty"><h2>Ouvrez ou déposez un PDF</h2>Cliquez sur un texte existant pour le modifier ou le déplacer, ajoutez du texte, insérez des images, ou encadrez une image ou un bloc avec « Capturer une zone » pour le déplacer.</div></div></div>
 <div id="fl" hidden><button id="fe" class="pri">Modifier / déplacer</button><button id="fd">Supprimer</button></div>
+<dialog id="signdialog">
+  <form id="signform">
+    <h2>Créer une signature</h2>
+    <label>Nom<input id="signname" type="text" autocomplete="name" required></label>
+    <label>Date<input id="signdate" type="date" required></label>
+    <label>Entreprise (facultatif)<input id="signcompany" type="text" autocomplete="organization"></label>
+    <label>Signature dessinée (facultatif)<canvas id="signpad" width="600" height="150" aria-label="Dessinez votre signature ici"></canvas></label>
+    <div class="actions"><button id="clear-sign" type="button">Effacer le dessin</button><button id="cancel-sign" type="button">Annuler</button><button class="pri" type="submit">Continuer</button></div>
+  </form>
+</dialog>
 <input id="ff" type="file" accept=".ttf,.otf,.woff" hidden><input id="f" type="file" accept="application/pdf" hidden><input id="fi" type="file" accept="image/*" hidden>
 <script>
 const $=s=>document.querySelector(s),IN=$('#in');
@@ -86,8 +105,7 @@ pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/p
 let pdf,bytes,fname='document.pdf',zoom=1.3,tool='sel',sel=null,st=[],undo=[],uid=1,lastNudge=0;
 const FONTS=[{k:'helv',n:'Helvetica / Arial',css:'Helvetica,Arial,sans-serif'},{k:'times',n:'Times',css:'"Times New Roman",Times,serif'},{k:'cour',n:'Courier',css:'"Courier New",Courier,monospace'}];
 const fcss=k=>(FONTS.find(f=>f.k===k)||FONTS[0]).css;
-const isStd=k=>!(FONTS.find(f=>f.k===k)||{}).bytes;
-const eb=o=>isStd(o.font)&&o.bold,ei=o=>isStd(o.font)&&o.italic;
+const eb=o=>!!o.bold,ei=o=>!!o.italic;
 const fstr=o=>(ei(o)?'italic ':'')+(eb(o)?'700 ':'')+o.size+'px '+fcss(o.font);
 function fillFonts(){const v=$('#font').value;$('#font').innerHTML=FONTS.map(f=>'<option value="'+f.k+'">'+f.n+'</option>').join('');if(v)$('#font').value=v}fillFonts();
 const el=i=>IN.children[i],ovl=i=>el(i).querySelector('.ov'),msg=t=>{$('#msg').textContent=t};
@@ -444,6 +462,11 @@ function ovDown(ev,i){
     const ob={id:uid++,t:'text',x:a.x,y:a.y-size*.6,text:'',size,lh:1.2,color:$('#color').value,font:$('#font').value,bold:$('#bold').classList.contains('on'),italic:$('#ital').classList.contains('on'),ls:0};
     st[i].objs.push(ob);sel={i,ids:[ob.id]};refresh(i);setTool('sel');startEdit(i,ob);return;
   }
+  if(tool==='sign'&&pendingSign){
+    ev.preventDefault();const a=pt(ev,i),w=Math.min(220,st[i].W,st[i].H/pendingSign.ratio),h=w*pendingSign.ratio;
+    const ob={id:uid++,t:'img',x:Math.max(0,Math.min(a.x,st[i].W-w)),y:Math.max(0,Math.min(a.y,st[i].H-h)),w,h,src:pendingSign.src};
+    snap();st[i].objs.push(ob);sel={i,ids:[ob.id]};pendingSign=null;setTool('sel');refresh(i);msg('Signature ajoutée : vous pouvez la déplacer ou la redimensionner');return;
+  }
   if(tool==='cap'){
     ev.preventDefault();
     bandDrag(o,i,ev,q=>{
@@ -497,6 +520,40 @@ async function addFont(file){
   let fk=null;try{fk=fontkit.create(b)}catch(e){}
   FONTS.push({k,n,css:'"cf'+k+'",sans-serif',bytes:b,fk});fillFonts();$('#font').value=k;setProp('font',k);msg('Police ajoutée : '+n);
 }
+let pendingSign=null;
+const signPad=$('#signpad'),signCtx=signPad.getContext('2d');
+let drawingSign=false,hasDrawnSign=false;
+signPad.addEventListener('pointerdown',e=>{
+  drawingSign=true;signPad.setPointerCapture(e.pointerId);
+  const r=signPad.getBoundingClientRect(),x=(e.clientX-r.left)*signPad.width/r.width,y=(e.clientY-r.top)*signPad.height/r.height;
+  signCtx.beginPath();signCtx.moveTo(x,y);hasDrawnSign=true;e.preventDefault();
+});
+signPad.addEventListener('pointermove',e=>{
+  if(!drawingSign)return;const r=signPad.getBoundingClientRect();
+  signCtx.lineWidth=3;signCtx.lineCap='round';signCtx.lineJoin='round';signCtx.strokeStyle='#172554';
+  signCtx.lineTo((e.clientX-r.left)*signPad.width/r.width,(e.clientY-r.top)*signPad.height/r.height);signCtx.stroke();e.preventDefault();
+});
+signPad.addEventListener('pointerup',()=>{drawingSign=false});
+signPad.addEventListener('pointercancel',()=>{drawingSign=false});
+$('#clear-sign').onclick=()=>{signCtx.clearRect(0,0,signPad.width,signPad.height);hasDrawnSign=false};
+$('#cancel-sign').onclick=()=>$('#signdialog').close();
+$('#sign').onclick=()=>{
+  if(!pdf){msg('Ouvrez un PDF avant de signer');return}
+  const today=new Date(),localDate=[today.getFullYear(),String(today.getMonth()+1).padStart(2,'0'),String(today.getDate()).padStart(2,'0')].join('-');
+  $('#signname').value='';$('#signdate').value=localDate;$('#signcompany').value='';
+  signCtx.clearRect(0,0,signPad.width,signPad.height);hasDrawnSign=false;$('#signdialog').showModal();$('#signname').focus();
+};
+$('#signform').onsubmit=e=>{
+  e.preventDefault();const name=$('#signname').value.trim(),date=$('#signdate').value,company=$('#signcompany').value.trim();
+  if(!name||!date){msg('Le nom et la date sont obligatoires');return}
+  const c=document.createElement('canvas');c.width=600;c.height=240;const x=c.getContext('2d');
+  if(hasDrawnSign)x.drawImage(signPad,0,0,600,140);
+  x.fillStyle='#172554';x.textBaseline='top';x.font='bold 24px Arial,sans-serif';x.fillText(name,0,hasDrawnSign?150:12,590);
+  x.font='16px Arial,sans-serif';let y=hasDrawnSign?183:45;
+  if(company){x.fillText(company,0,y,590);y+=24}
+  x.fillText(new Date(date+'T00:00:00').toLocaleDateString('fr-FR'),0,y,590);
+  pendingSign={src:c.toDataURL('image/png'),ratio:c.height/c.width};$('#signdialog').close();setTool('sign');msg('Cliquez sur la page pour placer la signature');
+};
 async function save(){
   if(!pdf)return;msg('Export…');
   const doc=await PDFLib.PDFDocument.load(bytes);doc.registerFontkit(fontkit);
@@ -512,8 +569,9 @@ async function save(){
     }
     for(const o of p.objs){
       if(o.t==='img'){const im=await doc.embedPng(o.src);pg.drawImage(im,{x:OX+o.x,y:H-o.y-o.h,width:o.w,height:o.h});continue}
-      const F=FONTS.find(x=>x.k===o.font)||FONTS[0],fb=F.bytes?(o.fb||{font:'helv',bold:o.bold,italic:o.italic}):{font:o.font,bold:o.bold,italic:o.italic};
-      const emb=F.bytes?await ef(F):null,std=await sf(fb.font,!!fb.bold,!!fb.italic),lines=o.text.split('\n'),ls=o.ls||0;
+      const F=FONTS.find(x=>x.k===o.font)||FONTS[0],styledFallback=F.bytes&&(o.fb?(o.bold!==o.fb.bold||o.italic!==o.fb.italic):(o.bold||o.italic));
+      const fb=F.bytes?(styledFallback?{font:'helv',bold:o.bold,italic:o.italic}:o.fb||{font:'helv',bold:o.bold,italic:o.italic}):{font:o.font,bold:o.bold,italic:o.italic};
+      const emb=F.bytes&&!styledFallback?await ef(F):null,std=await sf(fb.font,!!fb.bold,!!fb.italic),lines=o.text.split('\n'),ls=o.ls||0;
       const pick=ch=>emb&&(!F.fk||F.fk.hasGlyphForCodePoint(ch.codePointAt(0)))?emb:std;
       const enc=(ch,f)=>f===std&&!/[\x20-\x7E\xA0-\xFF€‘’“”–—…•]/.test(ch)?'?':ch;
       for(let j=0;j<lines.length;j++){
